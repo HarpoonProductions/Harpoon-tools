@@ -1,18 +1,46 @@
 // Fluke editor — client kits, read from the HSE token system.
-// The Token Generator publishes each client's brand tokens to the (public) harpoon-story-engine repo:
+// The Token Generator publishes each client's brand tokens to the harpoon-story-engine repo:
 //   tokens/registry.json      list of token sets
 //   css/tokens.css            platform base values
 //   css/tokens-{id}.css       the client's overrides (canonical brand identity across Harpoon products)
-// The editor reads them at edit time only. Pieces never load anything from here when a reader opens a story.
+// That repo is private, so Fluke reads them through the Token Generator's read-only /api/kits endpoints (which hold
+// the GitHub key and leave out licensed font files). Edit time only: pieces never load anything from here.
 
+// kept for parsing token files and tests; nothing is fetched from it any more
 export const HSE_RAW = "https://raw.githubusercontent.com/HarpoonProductions/harpoon-story-engine/main/";
+export const KITS_API = (() => {
+  try { // local testing only: ?kits=http://localhost:3002
+    const q = new URLSearchParams(location.search).get("kits");
+    if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return new URL(q).origin;
+  } catch { /* not in a browser */ }
+  return "https://harpoon-token-generator.onrender.com";
+})();
 
 const cache = new Map();
 let registryPromise = null;
 
+// The Token Generator sleeps when idle and takes up to a minute to wake: remember kits in this browser, use the
+// remembered copy if the service can't be reached, and tell the editor when a load is slow.
+const STORE = "fluke-kits-cache-v1";
+const remember = (key, value) => { try { const all = JSON.parse(localStorage.getItem(STORE) || "{}"); all[key] = value; localStorage.setItem(STORE, JSON.stringify(all)); } catch { /* storage off */ } };
+const recall = (key) => { try { return JSON.parse(localStorage.getItem(STORE) || "{}")[key] ?? null; } catch { return null; } };
+async function fromKitsApi(path, key) {
+  const slow = setTimeout(() => { try { dispatchEvent(new CustomEvent("fluke:kits-slow")); } catch { /* not in a browser */ } }, 3000);
+  try {
+    const r = await fetch(KITS_API + path);
+    if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).error || m; } catch { /* not JSON */ } throw new Error(m); }
+    const j = await r.json();
+    remember(key, j);
+    return j;
+  } catch (e) {
+    const old = recall(key);
+    if (old) return old; // the copy from last time is better than nothing
+    throw e;
+  } finally { clearTimeout(slow); }
+}
+
 export function loadRegistry() {
-  registryPromise ||= fetch(HSE_RAW + "tokens/registry.json", { cache: "no-cache" })
-    .then((r) => { if (!r.ok) throw new Error(`token registry ${r.status}`); return r.json(); })
+  registryPromise ||= fromKitsApi("/api/kits", "registry")
     .then((j) => j.token_sets || [])
     .catch((e) => { registryPromise = null; throw e; });
   return registryPromise;
@@ -51,20 +79,17 @@ const SWATCHES = [["accent", "Accent"], ["accent-2", "Accent 2"], ["ink", "Ink"]
 export async function loadKit(id) {
   if (cache.has(id)) return cache.get(id);
   const p = (async () => {
-    const reg = await loadRegistry();
-    const entry = reg.find((t) => t.id === id);
-    if (!entry) throw new Error(`No token set called “${id}”`);
-    const [baseCss, clientCss] = await Promise.all([
-      fetch(HSE_RAW + "css/tokens.css").then((r) => r.text()),
-      id === "default" ? Promise.resolve("") : fetch(HSE_RAW + `css/tokens-${id}.css`).then((r) => { if (!r.ok) throw new Error(`tokens-${id}.css ${r.status}`); return r.text(); }),
-    ]);
+    if (!/^[a-z0-9][a-z0-9-]{0,60}$/.test(id)) throw new Error(`No token set called “${id}”`);
+    const kit = await fromKitsApi(`/api/kits/${id}`, `kit:${id}`);
+    const entry = kit.entry || {};
+    const baseCss = kit.base || "", clientCss = kit.css || "";
     const t = { ...parseTokens(baseCss), ...parseTokens(clientCss) };
     const swatches = SWATCHES.map(([token, name]) => ({ token, name, hex: fullHex(t[token] || "") })).filter((s) => s.hex);
     const display = splitStack(t["font-display"]), body = splitStack(t["font-body"]);
     const gf = entry.google_fonts_url || "";
     const inGoogle = (fam) => !!fam && gf.includes("family=" + encodeURIComponent(fam).replace(/%20/g, "+"));
     return {
-      id, label: entry.label, description: entry.description, logo: entry.logo_url || null, googleFontsUrl: gf || null,
+      id, label: entry.label, description: entry.description, logo: entry.logo_url ? KITS_API + entry.logo_url : null, googleFontsUrl: gf || null,
       swatches, tokens: t, fonts: { display, body },
       fontSource: (fam) => (inGoogle(fam) ? "google" : "story"),
       fontFaces: fontFaces(clientCss),

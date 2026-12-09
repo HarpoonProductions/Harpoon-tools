@@ -3,7 +3,7 @@
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Harpoon Timeline Builder v1.8.0</title>
+        <title>Harpoon Timeline Builder v1.8.1</title>
 
         <style>
             /* =========================================================
@@ -530,7 +530,7 @@
 
     <body>
         <div class="builder">
-            <h1>Harpoon Timeline Builder v1.8.0</h1>
+            <h1>Harpoon Timeline Builder v1.8.1</h1>
 
             <details>
                 <summary>
@@ -1244,7 +1244,7 @@
                     const lines = [];
 
                     lines.push(
-                        `<div class="harpoon-timeline-block${bgClasses()}">`,
+                        `<div class="harpoon-timeline-block${bgClasses()}"${bgStyleAttr()}>`,
                     );
 
                     if (title) {
@@ -1300,44 +1300,43 @@
                     return lines.join("\n");
                 }
 
+                function bgStyleAttr() {
+                    if (bgStyle.value === "none") return "";
+                    return ` style="--harpoon-bg: ${bgColor.value}; --harpoon-text: ${textColor.value};"`;
+                }
+
                 function bgCSS() {
-                    if (bgStyle.value === "none") return [];
-                    const out = [
-                        `/* Background (${bgStyle.value === "solid" ? "solid — cards match background" : "colour behind cards"}) */`,
+                    // Colour-free: each timeline's colours are set inline on its
+                    // opening div, so one CSS block serves every timeline in a story.
+                    return [
+                        `/* Background options (colours are set on each timeline's opening div) */`,
                         `.harpoon-timeline-block--bg{`,
-                        `  --harpoon-bg: ${bgColor.value};`,
-                        `  --harpoon-text: ${textColor.value};`,
-                        `  background: var(--harpoon-bg);`,
+                        `  background: var(--harpoon-bg, #f3efe8);`,
                         `  padding: 20px 0;`,
                         `}`,
                         ``,
                         `.harpoon-timeline-block--bg .harpoon-timeline__title,`,
                         `.harpoon-timeline-block--bg .harpoon-timeline__subtitle,`,
                         `.harpoon-timeline-block--bg .harpoon-timeline__date{`,
-                        `  color: var(--harpoon-text);`,
+                        `  color: var(--harpoon-text, #111111);`,
+                        `}`,
+                        ``,
+                        `.harpoon-timeline-block--solid .harpoon-timeline__card{`,
+                        `  background: transparent;`,
+                        `  box-shadow: none;`,
+                        `  border: 0;`,
+                        `  color: var(--harpoon-text, #111111);`,
+                        `}`,
+                        ``,
+                        `.harpoon-timeline-block--solid .harpoon-timeline__card *{`,
+                        `  color: inherit;`,
+                        `}`,
+                        ``,
+                        `.harpoon-timeline-block--solid .harpoon-timeline__credit{`,
+                        `  opacity: .7;`,
                         `}`,
                         ``,
                     ];
-                    if (bgStyle.value === "solid") {
-                        out.push(
-                            `.harpoon-timeline-block--solid .harpoon-timeline__card{`,
-                            `  background: transparent;`,
-                            `  box-shadow: none;`,
-                            `  border: 0;`,
-                            `  color: var(--harpoon-text);`,
-                            `}`,
-                            ``,
-                            `.harpoon-timeline-block--solid .harpoon-timeline__card *{`,
-                            `  color: inherit;`,
-                            `}`,
-                            ``,
-                            `.harpoon-timeline-block--solid .harpoon-timeline__credit{`,
-                            `  opacity: .7;`,
-                            `}`,
-                            ``,
-                        );
-                    }
-                    return out;
                 }
 
                 function exportCSS() {
@@ -1345,7 +1344,7 @@
 
                     return [
                         `/* =========================================
-   Harpoon Timeline — runtime CSS (v1.8.0)
+   Harpoon Timeline — runtime CSS (v1.8.1)
    Paste this into your story CSS (NOT the builder CSS)
    ========================================= */`,
                         ``,
@@ -1634,7 +1633,12 @@
                     else if (blockEl?.classList.contains("harpoon-timeline-block--bg"))
                         bg = "behind";
 
-                    return { title, subtitle, entries, bg };
+                    const readVar = (name) =>
+                        blockEl?.style.getPropertyValue(name).trim() || "";
+                    const bgHex = readVar("--harpoon-bg");
+                    const textHex = readVar("--harpoon-text");
+
+                    return { title, subtitle, entries, bg, bgHex, textHex };
                 }
 
                 function doImport() {
@@ -1647,6 +1651,15 @@
                         titleInput.value = parsed.title || "";
                         subtitleInput.value = parsed.subtitle || "";
                         bgStyle.value = parsed.bg || "none";
+                        [
+                            [bgColor, parsed.bgHex],
+                            [textColor, parsed.textHex],
+                        ].forEach(([el, v]) => {
+                            const hex = normaliseHex(v);
+                            if (!hex) return;
+                            el.value = hex;
+                            if (el._hex) el._hex.value = hex;
+                        });
                         state.entries = parsed.entries || [];
                         state.editingIndex = null;
                         state.lastTouchedIndex = state.entries.length

@@ -16,7 +16,8 @@ function kindOf(name) {
 function totalTime() {
   const ends = api.scene.elements.filter((e) => e.animate?.name).map((e) => (e.animate.delay || 0) + (e.animate.duration ?? 1));
   api.scene.elements.filter((e) => e.type === "group").forEach((g) => { const s = api.groupSpan(g); if (s) ends.push(s.to); });
-  return Math.max(1, ...ends) + 0.5;
+  // a bad value (typed or left over) must never make the ruler endless
+  return Math.min(600, Math.max(1, ...ends.filter(Number.isFinite))) + 0.5;
 }
 const fmt = (n) => (Math.round(n * 100) / 100).toString().replace(/^0\./, ".") + "s";
 
@@ -73,10 +74,14 @@ function startDrag(ev) {
   const e = api.scene.elements.find((x) => x.id === id); if (!e || (!e.animate && e.type !== "group")) return;
   const isGroup = e.type === "group";
   ev.preventDefault();
-  if (!(api.sel.kind === "element" && api.sel.id === id)) api.choose({ kind: "element", id });
+  // Measure before selecting: choosing a layer redraws the timeline, which detaches this bar — a detached track
+  // measures 0 wide, and the drag then computed an infinite start time (the timeline froze drawing endless ticks).
   const track = bar.closest(".tl-track") || $("#timeline .tl-track");
   const width = track.getBoundingClientRect().width;
-  frozenTotal = totalTime();
+  const total0 = totalTime();
+  if (!(width > 0) || !Number.isFinite(total0)) return;
+  if (!(api.sel.kind === "element" && api.sel.id === id)) api.choose({ kind: "element", id });
+  frozenTotal = total0;
   const pps = width / frozenTotal;
   const x0 = ev.clientX, d0 = isGroup ? e.start || 0 : e.animate.delay || 0, du0 = isGroup ? 0 : e.animate.duration ?? 1;
   const key = "g:t" + ++gestureId;
@@ -86,6 +91,7 @@ function startDrag(ev) {
   const move = (m) => {
     const el = api.scene.elements.find((x) => x.id === id); if (!el || (!el.animate && !isGroup)) return;
     const dt = (m.clientX - x0) / pps;
+    if (!Number.isFinite(dt)) return;
     if (isGroup) { el.start = Math.max(0, +snap(d0 + dt, m.altKey).toFixed(3)); if (!el.start) delete el.start; api.commit(key); return; }
     if (part === "end") el.animate.duration = Math.max(STEP, +snap(du0 + dt, m.altKey).toFixed(3));
     else el.animate.delay = Math.max(0, +snap(d0 + dt, m.altKey).toFixed(3));

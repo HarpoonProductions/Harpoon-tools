@@ -1,7 +1,7 @@
 // Fluke editor — on-canvas editing: selection box, move / resize / rotate handles, snapping guides.
 // Works in canvas units. In Phone or Square view (with that layout on) it edits the layer's overrides for it (e.m / e.s).
 
-import { richText } from "./richtext.js?v=5014146";
+import { richText } from "./richtext.js?v=4123744";
 
 let api = null;
 const SNAP_PX = 6;          // snap distance on screen

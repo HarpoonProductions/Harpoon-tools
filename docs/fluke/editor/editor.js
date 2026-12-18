@@ -2,11 +2,11 @@
 // Core parts load together (without them there's no editor). Optional parts — client kits, the font picker, the
 // library and the Infogram importer — load separately: if one doesn't arrive (e.g. a hosting hiccup straight after an
 // update), only that feature is unavailable, and it says so, instead of the whole editor coming up blank.
-import { CHART_KINDS, CHART_PALETTE, parseTable, tableText, chartTable, chartSummary } from "../src/chart.js?v=8e9849f";
-import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, CHART_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=8e9849f";
-import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=8e9849f";
-import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=8e9849f";
-import { richText } from "./richtext.js?v=8e9849f";
+import { CHART_KINDS, CHART_PALETTE, parseTable, tableText, chartTable, chartSummary } from "../src/chart.js?v=8d0d9d9";
+import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, CHART_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=8d0d9d9";
+import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=8d0d9d9";
+import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=8d0d9d9";
+import { richText } from "./richtext.js?v=8d0d9d9";
 window.__flukeStarted = true; // the core arrived; index.html shows a "reload" message if this never happens
 
 // Stand-ins until (or unless) each optional part loads
@@ -20,15 +20,50 @@ const failedParts = [];
 // Kits come from the Token Generator, which can take up to a minute to wake after a quiet spell
 addEventListener("fluke:kits-slow", () => toast("Waking up the Token Generator for client kits — this can take up to a minute the first time"));
 async function loadOptionalParts() {
-  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=8e9849f"), import("./fonts.js?v=8e9849f"), import("./library.js?v=8e9849f")]);
+  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=8d0d9d9"), import("./fonts.js?v=8d0d9d9"), import("./library.js?v=8d0d9d9")]);
   if (k.status === "fulfilled") ({ loadRegistry, loadKit, kitStyles, loadKitFonts } = k.value); else failedParts.push("client kits");
   if (f.status === "fulfilled") ({ openFontPicker, loadFontList, googleFont, fontListLoaded } = f.value); else failedParts.push("the font picker");
   if (l.status === "fulfilled") ({ initLibrary, openLibrary, save: saveToLibrary, refreshStatus, forgetRef } = l.value); else failedParts.push("the library");
   [k, f, l].forEach((r) => { if (r.status === "rejected") console.error(r.reason); });
 }
+// Promo start (social-media promos from a story link) loads when first used
+async function promoModule() {
+  try { return await import("./promo.js?v=8d0d9d9"); }
+  catch (e) { console.error(e); throw new Error("The promo maker didn't load — reload the page and try again"); }
+}
+const promoApi = () => ({ render: (s) => previewHtml(s), setScene, toast, openModal, closeModals, openUploader, store,
+  loadRegistry: (...a) => loadRegistry(...a), loadKit: (...a) => loadKit(...a), loadKitFonts: (...a) => loadKitFonts(...a), googleFont: (...a) => googleFont(...a) });
+async function openPromoDialog(opts) {
+  try { (await promoModule()).openPromo(promoApi(), opts); } catch (e) { toast(e.message, 4000); }
+}
+async function remakePromo(format) {
+  try {
+    const s = await (await promoModule()).remake(promoApi(), scene, format);
+    setScene(s); toast(`Remade as ${format} — ⌘Z goes back`, 2500);
+  } catch (e) { toast(e.message, 4000); }
+}
+// The video files come from tools/export.mjs on a Mac with the repo: download the scene, copy the command
+async function promoVideoFiles() {
+  const a = h("a", { href: URL.createObjectURL(new Blob([JSON.stringify(scene, null, 2) + "\n"], { type: "application/json" })), download: `${scene.id}.json` });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  try { await navigator.clipboard.writeText(promoCommand()); toast("Scene downloaded and the command copied — paste it into Terminal", 3500); }
+  catch { toast("Scene downloaded — copy the command shown under Promo", 3500); }
+}
+const promoCommand = () => `cd ~/Projects/harpoon-animate && node tools/export.mjs ~/Downloads/${scene.id}.json --out promo/out/${scene.id}`;
+// Story fonts a scene carries for export (exportFonts) also show in the preview
+function useSceneFonts(s) {
+  (s?.exportFonts || []).forEach((f) => {
+    if (!f?.family || !/^https?:/.test(f.src || "")) return;
+    const key = `${f.family}|${f.src}`;
+    if ([...document.querySelectorAll("style[data-fluke-font]")].some((x) => x.dataset.flukeFont === key)) return;
+    const st = document.createElement("style"); st.dataset.flukeFont = key;
+    st.textContent = `@font-face{font-family:${JSON.stringify(f.family)};src:url(${JSON.stringify(f.src)});font-weight:${f.weight || 400};font-display:swap}`;
+    document.head.append(st);
+  });
+}
 async function importInfogram(html, opts) {
   let mod;
-  try { mod = await import("../src/import-infogram.js?v=8e9849f"); }
+  try { mod = await import("../src/import-infogram.js?v=8d0d9d9"); }
   catch { throw new Error("The Infogram importer didn't load — reload the page and try again"); }
   return mod.importInfogram(html, opts);
 }
@@ -147,7 +182,7 @@ function choose(s, { reveal = false } = {}) {
 
 // ---------------------------------------------------------------- refresh
 function refresh() { renderLayers(); renderPreview(); renderTimeline(); updateButtons(); refreshStatus(); }
-function refreshAll() { refresh(); renderProps(); syncKit(); }
+function refreshAll() { useSceneFonts(scene); refresh(); renderProps(); syncKit(); }
 // Load the scene's client kit (from the HSE token sets) when it changes
 function syncKit() {
   const id = scene?.kit?.id || null;
@@ -590,6 +625,7 @@ function sceneProps() {
   const S = () => scene, C = () => scene.canvas, T = () => (scene.trigger ||= { on: "view", threshold: 0.25, replay: true });
   const out = [h("p", { class: "title" }, "Scene settings"), h("p", { class: "sub" }, "The whole piece: client kit, size, behaviour and phone layout.")];
   out.push(kitSection());
+  if (scene.promo?.input) out.push(promoSection());
   out.push(section("Piece",
     text("Title", S, "title"),
     text("Short name (used in the code)", S, "id", { onChangeOnly: true, apply: (v, inp) => { scene.id = slug(v); inp.value = scene.id; } }),
@@ -646,6 +682,17 @@ function sceneProps() {
         : h("p", { class: "helper" }, "Without one, screens close to square show the desktop or phone design with bands of background.")));
   }
   return out;
+}
+function promoSection() {
+  const P = scene.promo, others = ["landscape", "square", "portrait", "story"].filter((f) => f !== P.format);
+  return section("Promo",
+    h("p", { class: "helper" }, `Made from “${P.input.headline}” as the ${P.format} format${P.tone ? `, ${P.tone}` : ""}. Save it to the library before remaking: remaking replaces this piece (⌘Z goes back).`),
+    h("div", { class: "actions" }, ...others.map((f) => h("button", { type: "button", class: "secondary mini", onclick: () => remakePromo(f) }, `Make ${f}`))),
+    h("div", { class: "actions" }, h("button", { type: "button", class: "secondary mini", onclick: () => openPromoDialog({ story: P.input, format: P.format }) }, "Change story or look…")),
+    h("p", { class: "helper" }, "Video files (MP4, GIF and a PNG of the last frame) are made on a Mac with the Fluke repo, ffmpeg and Playwright installed. This downloads the scene and copies the command to paste into Terminal:"),
+    h("div", { class: "actions" }, h("button", { type: "button", class: "primary mini", onclick: promoVideoFiles }, "Get the video files…")),
+    h("pre", { class: "promo-cmd" }, promoCommand()),
+    h("p", { class: "helper" }, "If your browser renamed the download (…(1).json), change the name in the command. The files appear in the repo's promo/out folder."));
 }
 function copyDesktopToPhone() {
   const M = scene.mobile, W = scene.canvas.width, H = scene.canvas.height;
@@ -1111,6 +1158,10 @@ addEventListener("message", (ev) => {
   const d = ev.data || {};
   if (d.type !== "harpoon-upload:picked" || typeof d.url !== "string") return;
   if (!/^https:\/\//.test(d.url) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(d.url)) return;
+  if (pickTarget?.promo) {
+    const t = pickTarget.promo;
+    return promoModule().then((m) => { m.promoPicked(t, d.url); toast(`${t === "logo" ? "Logo" : "Picture"} chosen`); }).catch((e) => toast(e.message));
+  }
   if (pickTarget && typeof pickTarget === "object") {
     const inner = findInGroup(elById(pickTarget.group), pickTarget.path);
     if (!inner) return toast("That image no longer exists");
@@ -1426,6 +1477,7 @@ function wire() {
     }
     setScene(s);
   }));
+  $("#newPromo").addEventListener("click", () => { closeModals(); openPromoDialog(); });
   $("#openBtn").addEventListener("click", () => openModal("#openModal"));
   $("#libraryBtn").addEventListener("click", () => openLibrary());
   $("#placeFromLibrary").addEventListener("click", () => { closeModals(); openLibrary({ place: true }); });
@@ -1522,7 +1574,7 @@ async function start() {
   initCanvas(api);
   initTimeline(api, ANIMATIONS);
   try {
-    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=8e9849f").then((r) => r.text()), fetch("../runtime/ha.js?v=8e9849f").then((r) => r.text())]);
+    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=8d0d9d9").then((r) => r.text()), fetch("../runtime/ha.js?v=8d0d9d9").then((r) => r.text())]);
     runtime.css = c; runtime.js = j; $("#runtimeCss").textContent = c;
   } catch (e) { toast("Couldn't load the animation code: " + e.message); }
   let s = null;

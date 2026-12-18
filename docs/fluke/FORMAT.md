@@ -80,6 +80,8 @@ H1 is allowed (e.g. an animated story title); validation only warns when a scene
 **line** — drawn across the box's width, centred vertically; `stroke`, `strokeWidth`. Rotate for other angles.
 
 **image** — `src` (absolute URL, e.g. on harpn), `alt` (required unless `decorative: true`), `fit`: `contain` | `cover`.
+`focus`: `[x, y]`, the point of the image (fractions, `[0, 0]` top-left) that a `cover` crop keeps in view (default the
+centre). With `brushIn` it snaps to the nearest third.
 `brush` (only used by the `brushIn` animation): `{ "points": [[x, y], …], "width", "soft" }`. Points are fractions of the
 layer's box (`[0, 0]` top-left, `[1, 1]` bottom-right; a little outside is allowed), in the order the brush moved; a smooth
 curve is drawn through them. `width` is the brush size as a fraction of the layer's width (default 0.22 with points,

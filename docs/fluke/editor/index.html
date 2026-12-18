@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Fluke</title>
 <link rel="icon" type="image/png" href="brand/harpoon-roundel.png" />
-<link rel="stylesheet" href="editor.css?v=8e9849f" />
+<link rel="stylesheet" href="editor.css?v=8d0d9d9" />
 <style id="runtimeCss"></style>
 <style id="selStyle"></style>
-<script src="../runtime/ha.js?v=8e9849f"></script>
+<script src="../runtime/ha.js?v=8d0d9d9"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" defer></script>
 <script>
   // If the editor's core doesn't arrive, say so instead of showing an empty editor
@@ -21,7 +21,7 @@
   };
   setTimeout(function () { window.flukeLoadFailed(); }, 12000);
 </script>
-<script type="module" src="editor.js?v=8e9849f" onerror="flukeLoadFailed()"></script>
+<script type="module" src="editor.js?v=8d0d9d9" onerror="flukeLoadFailed()"></script>
 </head>
 <body>
 <header class="top">
@@ -30,7 +30,7 @@
     <span class="brand__name">Fluke</span>
     <span class="brand__by">by</span>
     <img class="brand__wordmark" src="brand/harpoon-wordmark.png" alt="Harpoon" />
-    <span class="brand__ver">v0.19</span>
+    <span class="brand__ver">v0.20</span>
   </h1>
   <div class="top-actions">
     <button type="button" class="secondary" id="newBtn">New</button>
@@ -108,6 +108,7 @@
       <div class="new-kinds">
         <button type="button" class="new-kind" data-new="screen"><strong>Full-screen section</strong><span>2560 × 1440, with a 1440 × 2560 layout for phones. Fills the screen — for a whole Shorthand section.</span></button>
         <button type="button" class="new-kind" data-new="column"><strong>Piece in the column</strong><span>1000 × 543. Scales with the column it sits in — quotes, stats, titles.</span></button>
+        <button type="button" class="new-kind" id="newPromo"><strong>Promo for social media</strong><span>From a story link: its picture, headline and byline in the client's look. Landscape, square, portrait or story size.</span></button>
       </div>
     </div>
   </div>

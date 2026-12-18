@@ -1,6 +1,6 @@
 // Fluke — scene JSON → plain HTML for Shorthand / HSE.
 // Pure functions, no DOM: runs in Node (tests, HSE builds) and in the browser (the editor).
-import { chartParts, chartSummary, validateChart } from "./chart.js?v=8e9849f";
+import { chartParts, chartSummary, validateChart } from "./chart.js?v=8d0d9d9";
 
 export const ANIMATIONS = {
   in: ["fadeIn", "fadeInUp", "fadeInDown", "fadeInLeft", "fadeInRight", "slideInUp", "slideInDown", "slideInLeft",
@@ -119,6 +119,8 @@ export function validate(scene) {
     if (e.type === "image") {
       if (!e.src) errors.push(`${where}: image needs src`);
       if (!e.decorative && !String(e.alt || "").trim()) errors.push(`${where}: image needs alt text, or decorative: true`);
+      if (e.focus !== undefined && !(Array.isArray(e.focus) && e.focus.length === 2 && e.focus.every((n) => typeof n === "number" && n >= 0 && n <= 1)))
+        errors.push(`${where}: focus must be [x, y], each 0–1`);
     }
     if (e.animate && e.animate.name && !ALL_ANIMATIONS.has(e.animate.name)) errors.push(`${where}: unknown animation "${e.animate.name}"`);
     if (e.animate && IMAGE_ONLY_ANIMATIONS.has(e.animate.name) && e.type !== "image") errors.push(`${where}: ${e.animate.name} only works on image layers`);
@@ -249,6 +251,8 @@ function elementRules(scene, e, i) {
     r.push(`background:${cssVal(e.stroke || "#000")}`);
   } else if (e.type === "image") {
     r.push(`object-fit:${e.fit === "cover" ? "cover" : "contain"}`);
+    const f = focusOf(e);
+    if (f) r.push(`object-position:${num(f[0] * 100, 2)}% ${num(f[1] * 100, 2)}%`);
   }
   const a = e.animate;
   if (e.type === "chart") {
@@ -263,6 +267,10 @@ function elementRules(scene, e, i) {
   }
   return r;
 }
+
+// focus: the point of the image ([x, y], fractions) that cropping keeps in view
+const focusOf = (e) => (Array.isArray(e.focus) && e.focus.length === 2 && !(e.focus[0] === 0.5 && e.focus[1] === 0.5) ? e.focus : null);
+const alignOf = (e) => { const f = focusOf(e) || [0.5, 0.5], a = (n) => (n < 0.34 ? "Min" : n > 0.66 ? "Max" : "Mid"); return `x${a(f[0])}Y${a(f[1])}`; };
 
 // The brush reveal animates the mask path inside the image's SVG, not the layer itself
 function brushRule(e) {
@@ -299,7 +307,7 @@ function brushImageHtml(e, cls, sid, out) {
   const { points, width, soft } = brushOf(e);
   const sw = width * e.w, blur = soft * sw * 0.25;
   const id = `${sid}-${slug(e.id)}-brush`;
-  const par = e.fit === "cover" ? "xMidYMid slice" : "xMidYMid meet";
+  const par = `${alignOf(e)} ${e.fit === "cover" ? "slice" : "meet"}`;
   const a11y = e.decorative ? ' aria-hidden="true"' : ` role="img" aria-label="${esc(e.alt)}"`;
   return `<svg class="${cls}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${par}"${a11y}${out}>` +
     `<defs>${blur > 0 ? `<filter id="${id}-f" filterUnits="userSpaceOnUse" x="${-w}" y="${-h}" width="${3 * w}" height="${3 * h}"><feGaussianBlur stdDeviation="${num(blur, 2)}"/></filter>` : ""}` +

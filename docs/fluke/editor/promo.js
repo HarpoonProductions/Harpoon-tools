@@ -3,7 +3,7 @@
 // colours from a kit, then fills the promo template (src/promo.js) for one format. The browser does what tools/promo.mjs
 // does on the command line: it reads the picture's colours and lays the headline out with the real fonts to stack it exactly.
 // The video files (MP4, GIF, PNG) still come from tools/export.mjs: the Promo section in Scene settings gives the command.
-import { headlineScene, FORMATS } from "../src/promo.js?v=e3433cd";
+import { headlineScene, FORMATS } from "../src/promo.js?v=678aa0c";
 
 const LAST_KEY = "harpoon-animate-promo-last";
 const $ = (s, r = document) => r.querySelector(s);
@@ -15,7 +15,8 @@ let form = null; // the story as the dialog has it
 /** Headline, kicker, byline, lead image and story fonts from a published story page (Shorthand or similar). */
 export async function readStory(url) {
   let r;
-  try { r = await fetch(url, { mode: "cors" }); } catch { throw new Error("Couldn't read that page from here (the site doesn't allow it). Fill in the boxes by hand."); }
+  try { r = await fetch(url, { mode: "cors" }); }
+  catch { throw new Error(`${new URL(url).host} doesn't let other sites read its pages, so Fluke can't read this story. Fill in the boxes by hand.`); }
   if (!r.ok) throw new Error(`The story page answered ${r.status}`);
   return parseStory(await r.text(), r.url || url);
 }
@@ -23,9 +24,21 @@ export function parseStory(html, url) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const meta = (p) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.getAttribute("content")?.trim() || "";
   const abs = (u) => { try { return new URL(u, url).href; } catch { return ""; } };
-  const title = meta("og:title") || meta("twitter:title") || doc.title || "";
-  const parts = title.split(/\s+[|–—-]\s+/).map((s) => s.trim()).filter(Boolean);
-  const image = abs(meta("og:image") || meta("twitter:image"));
+  const title = meta("og:title") || meta("twitter:title") || doc.title.trim() || "";
+  let parts = title.split(/\s+[|–—-]\s+/).map((s) => s.trim()).filter(Boolean);
+  // HSE stories: the cover's own headline and kicker (and when a story has no title set, its only headline)
+  const lines = (el) => (el ? el.innerHTML.split(/<br\s*\/?>/i).map((x) => x.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()).filter(Boolean) : []);
+  const hse = doc.querySelector(".hse-cover__headline");
+  let kicker = doc.querySelector(".hse-cover__kicker")?.textContent.trim() || "";
+  if (hse) {
+    const ls = lines(hse);
+    // "Harpoon Productions presents<br>The 2026 Collection": the last line is the headline, any before it the kicker
+    if (ls.length) parts = [ls.at(-1), kicker || ls.slice(0, -1).join(" ") || parts[1] || ""];
+    kicker = parts[1];
+  } else if (!parts.length) {
+    const h = doc.querySelector("h1"); if (h) parts = [lines(h).join(" ")];
+  }
+  const image = abs(meta("og:image") || meta("twitter:image") || doc.querySelector(".hse-cover__bg-img, .hse-cover img")?.getAttribute("src") || "");
   // the lead image's alt text, if the page shows the same picture with one
   let imageAlt = "";
   const stem = (image.split("/").pop() || "").replace(/-\d+x\d+(?=\.)/, "").replace(/\.[a-z]+$/i, "");
@@ -62,9 +75,14 @@ export function parseStory(html, url) {
     }
     return "";
   };
-  const headingFont = familyFor(/Theme-(StoryTitle|Title|Headline)/) || fonts[0]?.family || "";
-  const bodyFont = familyFor(/Theme-Byline/) || familyFor(/Theme-(Layer-BodyText|BodyText)/) || familyFor(/(^|\s|,)(body|p)\s*$/) || headingFont;
-  return { url, headline: parts[0] || "", kicker: parts[1] || "", byline, image, imageAlt, description: meta("og:description"), fonts, headingFont, bodyFont };
+  // HSE pages carry their client's type tokens (the last one set wins: the client's file follows the base)
+  const token = (name) => { const all = [...css.matchAll(new RegExp(`--hse-font-${name}\\s*:\\s*([^;}]+)`, "g"))]; return all.length ? all.at(-1)[1].split(",")[0].trim().replace(/^['"]|['"]$/g, "") : ""; };
+  const tokenFonts = { display: token("display"), body: token("body") };
+  const headingFont = tokenFonts.display || familyFor(/Theme-(StoryTitle|Title|Headline)/) || fonts[0]?.family || "";
+  const bodyFont = tokenFonts.body || familyFor(/Theme-Byline/) || familyFor(/Theme-(Layer-BodyText|BodyText)/) || familyFor(/(^|\s|,)(body|p)\s*$/) || headingFont;
+  // an HSE story names its client token set: the matching Fluke kit
+  const kit = /css\/tokens-([a-z0-9][a-z0-9-]*)\.css/.exec(css)?.[1] || "";
+  return { url, kit, tokenFonts: !!(tokenFonts.display || tokenFonts.body), headline: parts[0] || "", kicker: kicker || parts[1] || "", byline, image, imageAlt, description: meta("og:description"), fonts, headingFont, bodyFont };
 }
 
 // ---------------------------------------------------------------- the picture and the headline
@@ -102,6 +120,12 @@ export function analyseImage(src, n = 24, retry = true) {
 }
 const imageSize = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth / i.naturalHeight || null); i.onerror = () => res(null); i.src = src; });
 
+/** A Google font's stylesheet, loaded once and waited for. */
+function googleSheet(family, weight) {
+  const href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(family).replace(/%20/g, "+")}:wght@${weight}&display=swap`;
+  if (document.querySelector(`link[href="${CSS.escape(href)}"]`)) return Promise.resolve();
+  return new Promise((res) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; l.onload = l.onerror = () => res(); document.head.append(l); setTimeout(res, 4000); });
+}
 /** Story fonts (from the page) for the preview: declared once each. */
 export function useFonts(fonts) {
   (fonts || []).forEach((f) => {
@@ -120,6 +144,7 @@ export async function promoScene(story, format, image, render) {
   const head = story.headline;
   const hl = scene.elements.find((e) => e.id === "headline");
   let got = [];
+  if (hl.source === "google") await googleSheet(hl.family, hl.weight || 400); // so the measuring below has the real font
   try { got = await document.fonts.load(`${hl.weight || 400} 40px ${JSON.stringify(hl.family)}`, head || "A"); await document.fonts.ready; } catch { /* stand-in font */ }
   const box = document.createElement("div");
   box.style.cssText = `position:fixed;left:-30000px;top:0;width:${scene.canvas.width}px;visibility:hidden;pointer-events:none`;
@@ -202,6 +227,11 @@ async function readLink() {
     Object.assign(form, { url: s.url, headline: s.headline, byline: s.byline, image: s.image, imageAlt: s.imageAlt });
     if (!sameSite || !form.kicker) form.kicker = s.kicker;
     delete form.focus;
+    form.pageFonts = s.fonts.length > 0 || s.tokenFonts;
+    if (!sameSite && !s.fonts.length && form.brand) { delete form.brand.fonts; delete form.brand.headingFont; delete form.brand.bodyFont; }
+    if (s.tokenFonts && !s.fonts.length) { // fonts named by the page's tokens (Google Fonts, or the kit's own)
+      form.brand = { ...(form.brand || {}), headingFont: s.headingFont, bodyFont: s.bodyFont };
+    }
     if (s.fonts.length) {
       form.brand = { ...(form.brand || {}), fonts: s.fonts };
       if (!sameSite || !form.brand.headingFont) form.brand.headingFont = s.headingFont;
@@ -209,12 +239,17 @@ async function readLink() {
     }
     useFonts(s.fonts);
     fill();
+    if (s.kit && s.kit !== form.kit) { // HSE stories name their client kit
+      const sel = document.querySelector("#promoModal [data-k=kit]");
+      if (sel && [...sel.options].some((o) => o.value === s.kit)) { sel.value = s.kit; await chooseKit(s.kit); }
+    }
     api.toast(`Read “${s.headline}”${s.byline ? "" : " — no byline found"}${s.imageAlt ? "" : " — add the picture's alt text"}`, 3000);
   } catch (e) { api.toast(e.message, 4000); }
   finally { btn.disabled = false; btn.textContent = "Read story"; }
 }
 
 async function chooseKit(id) {
+  const changed = id !== form.kit;
   form.kit = id || undefined;
   if (!id) return;
   try {
@@ -226,8 +261,9 @@ async function chooseKit(id) {
     form.kitFonts = [k.fonts.display.family, k.fonts.body.family].filter(Boolean);
     form.kitLabel = k.label;
     api.loadKitFonts(k); // the kit's own copies stand in when the story's site won't share its font files
-    if (!form.brand.fonts?.length) { form.brand.headingFont = k.fonts.display.family; form.brand.bodyFont = k.fonts.body.family; }
-    if (!form.logo?.src && k.logo) form.logo = { src: k.logo, alt: k.label };
+    // a different client: its fonts (unless this story's page has its own) and its logo replace the last client's
+    if (!form.pageFonts && (changed || !form.brand.headingFont)) { form.brand.fonts = []; form.brand.headingFont = k.fonts.display.family; form.brand.bodyFont = k.fonts.body.family; }
+    if (changed || !form.logo?.src) { if (k.logo) form.logo = { src: k.logo, alt: k.label }; else delete form.logo; }
     fill();
   } catch (e) { api.toast(`Couldn't load that kit: ${e.message}`); }
 }
@@ -244,7 +280,7 @@ async function storyFromForm() {
   b.fonts = (b.fonts || []).filter((f) => f.family === b.headingFont || f.family === b.bodyFont);
   if (!b.barOn) delete b.bar; else b.bar = b.accent;
   if (s.logo?.src) s.logo.aspect = (await imageSize(s.logo.src)) || s.logo.aspect || 4; else delete s.logo;
-  delete s.kitFonts;
+  delete s.kitFonts; delete s.pageFonts;
   return s;
 }
 

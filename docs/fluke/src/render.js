@@ -1,6 +1,6 @@
 // Fluke — scene JSON → plain HTML for Shorthand / HSE.
 // Pure functions, no DOM: runs in Node (tests, HSE builds) and in the browser (the editor).
-import { chartParts, chartSummary, validateChart } from "./chart.js?v=8d0d9d9";
+import { chartParts, chartSummary, validateChart } from "./chart.js?v=e3433cd";
 
 export const ANIMATIONS = {
   in: ["fadeIn", "fadeInUp", "fadeInDown", "fadeInLeft", "fadeInRight", "slideInUp", "slideInDown", "slideInLeft",

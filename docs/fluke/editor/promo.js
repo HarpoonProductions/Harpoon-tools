@@ -3,7 +3,7 @@
 // colours from a kit, then fills the promo template (src/promo.js) for one format. The browser does what tools/promo.mjs
 // does on the command line: it reads the picture's colours and lays the headline out with the real fonts to stack it exactly.
 // The video files (MP4, GIF, PNG) still come from tools/export.mjs: the Promo section in Scene settings gives the command.
-import { headlineScene, FORMATS } from "../src/promo.js?v=8d0d9d9";
+import { headlineScene, FORMATS } from "../src/promo.js?v=e3433cd";
 
 const LAST_KEY = "harpoon-animate-promo-last";
 const $ = (s, r = document) => r.querySelector(s);
@@ -117,8 +117,10 @@ export function useFonts(fonts) {
 export async function promoScene(story, format, image, render) {
   let scene = headlineScene(story, format, { image });
   if (!story.headline) return scene;
+  const head = story.headline;
   const hl = scene.elements.find((e) => e.id === "headline");
-  try { await document.fonts.load(`${hl.weight || 400} 40px ${JSON.stringify(hl.family)}`); await document.fonts.ready; } catch { /* stand-in font */ }
+  let got = [];
+  try { got = await document.fonts.load(`${hl.weight || 400} 40px ${JSON.stringify(hl.family)}`, head || "A"); await document.fonts.ready; } catch { /* stand-in font */ }
   const box = document.createElement("div");
   box.style.cssText = `position:fixed;left:-30000px;top:0;width:${scene.canvas.width}px;visibility:hidden;pointer-events:none`;
   document.body.append(box);
@@ -137,6 +139,8 @@ export async function promoScene(story, format, image, render) {
       scene = headlineScene(story, format, { image, size, lines: max });
     }
   } finally { box.remove(); }
+  // any face of the headline's font that arrived (the story's file, or the client kit's copy) counts
+  scene.promo.fontLoaded = got.some((f) => f.status === "loaded") || [...document.fonts].some((f) => f.family.replace(/["']/g, "") === hl.family && f.status === "loaded");
   return scene;
 }
 
@@ -148,9 +152,7 @@ export async function makePromo(story, format) {
   scene.promo.input = JSON.parse(JSON.stringify(story));
   if (story.kit) scene.kit = { id: story.kit, ...(story.kitLabel ? { label: story.kitLabel } : {}) }; // its colours as swatches while adjusting
   scene.promo.readColours = !!image?.n;
-  // did the headline's font really arrive? (story sites don't always let other sites load their fonts)
-  const hl = scene.elements.find((e) => e.id === "headline");
-  scene.promo.fontLoaded = !hl || [...document.fonts].some((f) => f.family.replace(/["']/g, "") === hl.family && f.status === "loaded");
+  scene.promo.fontLoaded ??= true; // no headline: nothing to check
   return scene;
 }
 
@@ -223,7 +225,8 @@ async function chooseKit(id) {
     if (sw("ink")) form.brand.darkInk = sw("ink");
     form.kitFonts = [k.fonts.display.family, k.fonts.body.family].filter(Boolean);
     form.kitLabel = k.label;
-    if (!form.brand.fonts?.length) { form.brand.headingFont = k.fonts.display.family; form.brand.bodyFont = k.fonts.body.family; api.loadKitFonts(k); }
+    api.loadKitFonts(k); // the kit's own copies stand in when the story's site won't share its font files
+    if (!form.brand.fonts?.length) { form.brand.headingFont = k.fonts.display.family; form.brand.bodyFont = k.fonts.body.family; }
     if (!form.logo?.src && k.logo) form.logo = { src: k.logo, alt: k.label };
     fill();
   } catch (e) { api.toast(`Couldn't load that kit: ${e.message}`); }

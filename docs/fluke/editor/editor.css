@@ -365,3 +365,6 @@ fieldset.flash { animation: flashFs 1.6s ease-out; border-radius: 8px; }
 .multi-all { position: absolute; outline: 1px dashed var(--sel); outline-offset: 4px; pointer-events: none; }
 .multi-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
 .multi-list .icon { display: inline-block; width: 18px; color: var(--muted); }
+
+/* chart figures: a pasted table */
+.chart-data { font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; tab-size: 14; white-space: pre; overflow: auto; width: 100%; }

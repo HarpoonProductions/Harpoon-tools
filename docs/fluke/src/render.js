@@ -1,9 +1,10 @@
 // Fluke — scene JSON → plain HTML for Shorthand / HSE.
 // Pure functions, no DOM: runs in Node (tests, HSE builds) and in the browser (the editor).
+import { chartParts, chartSummary, validateChart } from "./chart.js?v=8e9849f";
 
 export const ANIMATIONS = {
   in: ["fadeIn", "fadeInUp", "fadeInDown", "fadeInLeft", "fadeInRight", "slideInUp", "slideInDown", "slideInLeft",
-    "slideInRight", "zoomIn", "bounceIn", "wipeInLeft", "wipeInRight", "wipeInUp", "wipeInDown", "brushIn"],
+    "slideInRight", "zoomIn", "bounceIn", "wipeInLeft", "wipeInRight", "wipeInUp", "wipeInDown", "brushIn", "growIn"],
   out: ["fadeOut", "fadeOutUp", "fadeOutDown", "fadeOutLeft", "fadeOutRight", "slideOutUp", "slideOutDown",
     "slideOutLeft", "slideOutRight", "zoomOut", "wipeOutLeft", "wipeOutRight", "wipeOutUp", "wipeOutDown"],
   attention: ["bounce", "flash", "pulse", "shake", "headShake", "wobble"],
@@ -13,13 +14,16 @@ const OUT_ANIMATIONS = new Set(ANIMATIONS.out);
 const TEXT_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "figcaption", "span", "decorative"]);
 const ROOT_TAGS = new Set(["div", "figure", "section", "header", "h1", "h2", "h3"]);
 const HEADING_ROOTS = new Set(["h1", "h2", "h3"]);
-const TYPES = new Set(["text", "rect", "ellipse", "line", "image"]);
+const TYPES = new Set(["text", "rect", "ellipse", "line", "image", "chart"]);
 export const BLENDS = ["normal", "multiply", "screen", "darken", "lighten", "overlay", "color-burn", "soft-light"];
 // Image-only animations: the image is drawn as inline SVG and revealed through a moving mask
 // canvas.fit: "column" scales with the column it sits in (default); "cover"/"contain" fill the screen (a whole section)
 export const FITS = ["column", "cover", "contain"];
 export const isScreenFit = (scene) => scene?.canvas?.fit === "cover" || scene?.canvas?.fit === "contain";
 export const IMAGE_ONLY_ANIMATIONS = new Set(["brushIn"]);
+// Chart-only: each bar, line or slice grows in turn (drawn by chart.js), instead of the layer moving as one
+export const CHART_ONLY_ANIMATIONS = new Set(["growIn"]);
+const LAYER_ONLY = (name) => IMAGE_ONLY_ANIMATIONS.has(name) || CHART_ONLY_ANIMATIONS.has(name);
 // Layouts besides desktop. Each layer keeps its own arrangement for a layout under `key`; the scene's setting is `prop`.
 //  m  phone: column pieces below `below` px wide; full-screen pieces on screens taller than they are wide
 //  s  square (full-screen pieces only): screens between 3:4 and 4:3 — near-square windows, tablets
@@ -46,6 +50,34 @@ const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").re
 const num = (n, d = 4) => +(+n).toFixed(d);
 // CSS values must never carry a stray ; { } < that could break out of a rule
 const cssVal = (v) => String(v ?? "").replace(/[;{}<>]/g, "");
+
+// Chart look shared by every chart (added to a piece only when it has one). Marks animate as .ha-el, so the runtime's
+// pause / replay / reduced-motion rules apply to them too.
+const CHART_CSS = [
+  ".ha .ha-chart svg.ha-cv{display:block;width:100%;height:100%;overflow:visible}",
+  ".ha .ha-chart svg.ha-cv-m{display:none}",
+  ".ha .ha-chart svg .ha-el{position:static}",
+  ".ha .ha-chart text{fill:currentColor;font:inherit;font-size:1em}",
+  ".ha .ha-chart .ha-ct{opacity:.7}",
+  ".ha .ha-chart .ha-cg{stroke:var(--ha-grid);stroke-width:.06em}",
+  ".ha .ha-chart .ha-cb{stroke:currentColor;stroke-width:.08em;opacity:.6}",
+  ".ha .ha-chart .ha-cline,.ha .ha-chart .ha-slice{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1 2;stroke-dashoffset:0}",
+  ".ha .ha-chart .ha-slice{stroke-linecap:butt}",
+  ".ha .ha-chart .ha-hit{fill:transparent}",
+  ".ha .ha-chart .ha-cend{font-weight:bolder}",
+  ".ha .ha-chart .ha-cv-t{font-weight:bolder}",
+  ".ha .ha-chart .ha-mk{outline:none;cursor:default}",
+  ".ha .ha-chart .ha-mk:focus-visible rect:not(.ha-hit),.ha .ha-chart .ha-mk:focus-visible path,.ha .ha-chart .ha-mk:focus-visible circle{stroke:currentColor;stroke-width:.15em}",
+  ".ha .ha-chart .ha-mk:hover rect:not(.ha-hit),.ha .ha-chart .ha-mk:hover path{opacity:.85}",
+  ".ha .ha-chart .ha-tip{opacity:0;pointer-events:none;transition:opacity .12s}",
+  ".ha .ha-chart .ha-tip rect{fill:#111;opacity:.92}",
+  ".ha .ha-chart .ha-tip text{fill:#fff;font-size:.95em}",
+  ".ha .ha-chart .ha-tip .ha-tip-h{font-weight:bolder}",
+  "@keyframes ha-growY{from{transform:scaleY(0)}to{transform:none}}",
+  "@keyframes ha-growX{from{transform:scaleX(0)}to{transform:none}}",
+  "@keyframes ha-draw{from{stroke-dashoffset:1.001}to{stroke-dashoffset:0}}",
+  "@keyframes ha-tipsOn{from{visibility:hidden}to{visibility:visible}}",
+].join("\n");
 
 export function validate(scene) {
   const errors = [], warnings = [];
@@ -90,6 +122,12 @@ export function validate(scene) {
     }
     if (e.animate && e.animate.name && !ALL_ANIMATIONS.has(e.animate.name)) errors.push(`${where}: unknown animation "${e.animate.name}"`);
     if (e.animate && IMAGE_ONLY_ANIMATIONS.has(e.animate.name) && e.type !== "image") errors.push(`${where}: ${e.animate.name} only works on image layers`);
+    if (e.animate && CHART_ONLY_ANIMATIONS.has(e.animate.name) && e.type !== "chart") errors.push(`${where}: ${e.animate.name} only works on chart layers`);
+    if (e.type === "chart") {
+      const r = validateChart(e, where); errors.push(...r.errors); warnings.push(...r.warnings);
+      if (HEADING_ROOTS.has(scene.root)) errors.push(`${where}: a chart can't sit inside a heading wrapper — change the scene root`);
+      if (e.style && !(scene.styles || {})[e.style]) errors.push(`${where}: unknown style "${e.style}"`);
+    }
     if (e.blend && !BLENDS.includes(e.blend)) errors.push(`${where}: unknown blend "${e.blend}"`);
     if (e.brush && e.brush.points !== undefined) {
       const pts = e.brush.points;
@@ -153,6 +191,7 @@ export function googleFontsUrl(scene, fontInfo = null) {
     fams.set(s.family, f);
   };
   // only fonts that text in the piece actually uses (a kit may bring styles nobody uses)
+  (scene.elements || []).filter((e) => e.type === "chart").forEach((e) => add(textStyle(scene, e)));
   (scene.elements || []).filter((e) => e.type === "text").forEach((e) => {
     const st = textStyle(scene, e);
     add(st);
@@ -212,7 +251,13 @@ function elementRules(scene, e, i) {
     r.push(`object-fit:${e.fit === "cover" ? "cover" : "contain"}`);
   }
   const a = e.animate;
-  if (a && a.name && ALL_ANIMATIONS.has(a.name) && !isBrush(e) && !(IMAGE_ONLY_ANIMATIONS.has(a.name))) {
+  if (e.type === "chart") {
+    // labels use the layer's type style (or its own font settings); sizes are set inside the chart drawing
+    const s = textStyle(scene, e);
+    const fam = s.family ? `"${cssVal(s.family).replace(/"/g, "")}",` : "";
+    r.push(`font-family:${fam}${cssVal(s.fallback)}`, `font-weight:${cssVal(s.weight)}`, `color:${cssVal(e.chart?.ink || s.color || "#222222")}`);
+  }
+  if (a && a.name && ALL_ANIMATIONS.has(a.name) && !isBrush(e) && !LAYER_ONLY(a.name)) {
     r.push(`animation:ha-${a.name} ${num(a.duration ?? 1, 3)}s ${cssVal(a.easing || "ease")} ${num(a.delay ?? 0, 3)}s ${a.loop ? "infinite" : 1} both`);
     if (a.distance !== undefined) r.push(`--ha-d:${num(a.distance * 100, 2)}%`);
   }
@@ -279,9 +324,13 @@ function layoutRules(scene, e, key) {
 }
 
 // inline = inside a heading wrapper, where only inline elements are valid HTML
-function elementHtml(e, cls, inline = false, sid = "") {
+function elementHtml(e, cls, inline = false, sid = "", chart = null) {
   const box = inline ? "span" : "div";
   const out = e.animate && OUT_ANIMATIONS.has(e.animate.name) ? " data-ha-out" : "";
+  if (e.type === "chart") {
+    const label = String(e.alt || "").trim() || chartSummary(e);
+    return `<div class="${cls} ha-chart" role="figure" aria-label="${esc(label)}"${out}>${chart?.html || ""}</div>`;
+  }
   if (e.type === "text") {
     const runs = runsOf(e);
     const body = runs ? runsHtml(runs) : esc(e.text).replace(/\r?\n/g, "<br>");
@@ -334,7 +383,15 @@ export function renderScene(source, opts = {}) {
   }
   // --ha-u is one canvas unit, so movements written in canvas units (bounce, shake) scale with the piece
   css.push(`${S} .ha-scene{aspect-ratio:${num(W)}/${num(H)};--ha-u:${num(100 / W, 5)}cqi${bg}}`);
+  // charts: drawn per layout (desktop, and phone when there is one) from the figures they carry
+  const charts = new Map();
+  els.filter((e) => e.type === "chart").forEach((e) => {
+    const m = scene.mobile ? { ...layoutFallback(scene, "m", e), ...pick(e.m || {}, ["x", "y", "w", "h"]), hidden: !!e.m?.hidden, cw: scene.mobile.width } : null;
+    charts.set(e.id, chartParts(scene, e, `${S} .ha-e-${slug(e.id)}`, { m }));
+  });
+  if (charts.size) css.push(CHART_CSS);
   els.forEach((e, i) => {
+    if (charts.has(e.id)) css.push(charts.get(e.id).css);
     css.push(`${S} .ha-e-${slug(e.id)}{${elementRules(scene, e, i).join(";")}}`);
     if (e.type === "text") (runsOf(e) || []).forEach((r, n) => { const rr = runRules(r); if (rr.length) css.push(`${S} .ha-e-${slug(e.id)} .ha-r${n + 1}{${rr.join(";")}}`); });
     if (isBrush(e) && !HEADING_ROOTS.has(scene.root || "div")) css.push(`${S} .ha-e-${slug(e.id)} .ha-brush{${brushRule(e)}}`);
@@ -344,6 +401,8 @@ export function renderScene(source, opts = {}) {
   const rulesFor = (key, L) => {
     const out = [`${S} .ha-scene{aspect-ratio:${num(L.width)}/${num(L.height)};--ha-u:${num(100 / L.width, 5)}cqi${screen ? ";" + screenBox(L.width, L.height) : ""}}`];
     els.forEach((e) => { const r = layoutRules(scene, e, key); if (r) out.push(`${S} .ha-e-${slug(e.id)}{${r.join(";")}}`); });
+    // phone: swap to the chart drawn for the phone box
+    if (key === "m") els.forEach((e) => { if (e.type === "chart" && !e.m?.hidden) out.push(`${S} .ha-e-${slug(e.id)} .ha-cv-d{display:none}${S} .ha-e-${slug(e.id)} .ha-cv-m{display:block}`); });
     return out.join("");
   };
   if (scene.mobile && !previewSquare) {
@@ -370,7 +429,7 @@ export function renderScene(source, opts = {}) {
   lines.push(`<div ${attrs.join(" ")}>`);
   lines.push(`<style>${include ? opts.runtimeCss.trim() + "\n" : ""}${css.join("\n")}</style>`);
   lines.push(`<${root} class="ha-scene"${label}>`);
-  els.forEach((e) => lines.push("  " + elementHtml(e, `ha-el ha-e-${slug(e.id)}${e.group ? ` ha-g-${slug(e.group)}` : ""}`, HEADING_ROOTS.has(root), sid)));
+  els.forEach((e) => lines.push("  " + elementHtml(e, `ha-el ha-e-${slug(e.id)}${e.group ? ` ha-g-${slug(e.group)}` : ""}`, HEADING_ROOTS.has(root), sid, charts.get(e.id))));
   lines.push(`</${root}>`);
   if (opts.embedSource) lines.push(`<script type="application/json" data-ha-scene>${JSON.stringify(source).replace(/</g, "\\u003c")}</script>`);
   lines.push(`</div>`);
@@ -427,6 +486,13 @@ function expandGroup(scene, g) {
       delete k.style;
       Object.assign(k, pick(st, ["family", "source", "weight", "italic", "lineHeight", "letterSpacing", "color", "fallback"]), { size: r(st.size * sx) });
       if (k.family == null) delete k.family;
+    }
+    if (c.type === "chart") {
+      const st = textStyle({ styles: g.styles || {} }, c);
+      delete k.style;
+      Object.assign(k, pick(st, ["family", "source", "weight", "color", "fallback"]));
+      if (k.family == null) delete k.family;
+      k.chart = { ...c.chart, size: r((c.chart?.size > 0 ? c.chart.size : gc.width * 0.02) * sx) };
     }
     if (c.strokeWidth != null) k.strokeWidth = r(c.strokeWidth * sx);
     if (c.radius != null) k.radius = r(c.radius * sx);

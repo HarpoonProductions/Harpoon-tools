@@ -2,10 +2,11 @@
 // Core parts load together (without them there's no editor). Optional parts — client kits, the font picker, the
 // library and the Infogram importer — load separately: if one doesn't arrive (e.g. a hosting hiccup straight after an
 // update), only that feature is unavailable, and it says so, instead of the whole editor coming up blank.
-import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=4123744";
-import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=4123744";
-import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=4123744";
-import { richText } from "./richtext.js?v=4123744";
+import { CHART_KINDS, CHART_PALETTE, parseTable, tableText, chartTable, chartSummary } from "../src/chart.js?v=8e9849f";
+import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, CHART_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=8e9849f";
+import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=8e9849f";
+import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=8e9849f";
+import { richText } from "./richtext.js?v=8e9849f";
 window.__flukeStarted = true; // the core arrived; index.html shows a "reload" message if this never happens
 
 // Stand-ins until (or unless) each optional part loads
@@ -19,7 +20,7 @@ const failedParts = [];
 // Kits come from the Token Generator, which can take up to a minute to wake after a quiet spell
 addEventListener("fluke:kits-slow", () => toast("Waking up the Token Generator for client kits — this can take up to a minute the first time"));
 async function loadOptionalParts() {
-  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=4123744"), import("./fonts.js?v=4123744"), import("./library.js?v=4123744")]);
+  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=8e9849f"), import("./fonts.js?v=8e9849f"), import("./library.js?v=8e9849f")]);
   if (k.status === "fulfilled") ({ loadRegistry, loadKit, kitStyles, loadKitFonts } = k.value); else failedParts.push("client kits");
   if (f.status === "fulfilled") ({ openFontPicker, loadFontList, googleFont, fontListLoaded } = f.value); else failedParts.push("the font picker");
   if (l.status === "fulfilled") ({ initLibrary, openLibrary, save: saveToLibrary, refreshStatus, forgetRef } = l.value); else failedParts.push("the library");
@@ -27,7 +28,7 @@ async function loadOptionalParts() {
 }
 async function importInfogram(html, opts) {
   let mod;
-  try { mod = await import("../src/import-infogram.js?v=4123744"); }
+  try { mod = await import("../src/import-infogram.js?v=8e9849f"); }
   catch { throw new Error("The Infogram importer didn't load — reload the page and try again"); }
   return mod.importInfogram(html, opts);
 }
@@ -163,7 +164,7 @@ function applyKitStyles(k) {
 function updateButtons() { $("#undoBtn").disabled = !past.length; $("#redoBtn").disabled = !future.length; }
 
 // ---------------------------------------------------------------- left panel
-const ICON = { text: "T", rect: "▭", ellipse: "◯", line: "╱", image: "▣", group: "▦" };
+const ICON = { text: "T", rect: "▭", ellipse: "◯", line: "╱", image: "▣", chart: "▥", group: "▦" };
 function renderLayers() {
   $("#sceneBtn").setAttribute("aria-current", sel.kind === "scene");
   const sl = $("#styleList"); sl.replaceChildren();
@@ -221,6 +222,9 @@ function addElement(type) {
     ellipse: { id: uniqueId("circle"), type: "ellipse", fill: "#C9495E", ...base, w: round(H * 0.3), h: round(H * 0.3), animate: { name: "zoomIn", delay: 0, duration: 0.6 } },
     line: { id: uniqueId("line"), type: "line", stroke: "#000000", strokeWidth: 2, ...base, h: 6, animate: { name: "wipeInLeft", delay: 0, duration: 0.6 } },
     image: { id: uniqueId("image"), type: "image", src: "", alt: "", fit: "contain", ...base, animate: { name: "fadeIn", delay: 0, duration: 0.8 } },
+    chart: { id: uniqueId("chart"), type: "chart", style: chartStyleName(), ...base, w: round(W * 0.6), h: round(Math.min(H * 0.6, W * 0.36)),
+      chart: { kind: "column", data: [["Year", "Raised (£m)"], ["2021", 1.2], ["2022", 2.5], ["2023", 3.1], ["2024", 4.2]], prefix: "£", suffix: "m", decimals: 1, colors: chartColours() },
+      animate: { name: "growIn", delay: 0, duration: 1.5 } },
   }[type];
   if (!make.style) delete make.style;
   scene.elements = [...(scene.elements || []), make];
@@ -413,7 +417,7 @@ function openAnimPicker(anchor) {
   const group = (title, names) => h("div", { class: "anim-group" }, h("div", { class: "anim-group__title" }, title), h("div", { class: "anim-grid" }, names.map(opt)));
   animPop = h("div", { class: "anim-pop", role: "listbox", "aria-labelledby": "animFieldLabel" },
     h("p", { class: "anim-hint" }, "Hover (or use the arrow keys) to see it on the layer · click to choose · Esc to cancel"),
-    group("Enter", elById(sel.id)?.type === "image" ? ANIMATIONS.in : ANIMATIONS.in.filter((n) => !IMAGE_ONLY_ANIMATIONS.has(n))), group("Leave", ANIMATIONS.out), group("Attention", ANIMATIONS.attention), group("No animation", [""]));
+    group("Enter", ANIMATIONS.in.filter((n) => { const t = elById(sel.id)?.type; return (t === "image" || !IMAGE_ONLY_ANIMATIONS.has(n)) && (t === "chart" || !CHART_ONLY_ANIMATIONS.has(n)); })), group("Leave", ANIMATIONS.out), group("Attention", ANIMATIONS.attention), group("No animation", [""]));
   const pop = animPop;
   pop.addEventListener("keydown", (k) => {
     // keys used here must not also reach the editor (arrow keys there nudge the selected layer)
@@ -470,7 +474,8 @@ function select(label, getObj, key, options, opts = {}) {
   return field(label, s);
 }
 function check(label, getObj, key, opts = {}) {
-  const c = h("input", { type: "checkbox", checked: opts.invert ? !getObj()[key] : !!getObj()[key] });
+  const cur = getObj()[key] ?? opts.def; // def: what an unset value means
+  const c = h("input", { type: "checkbox", checked: opts.invert ? !cur : !!cur });
   c.addEventListener("change", () => {
     if (opts.apply) opts.apply(c.checked); else { const v = opts.invert ? !c.checked : c.checked; if (!v && opts.optional) delete getObj()[key]; else getObj()[key] = v; }
     commit(); if (opts.rerender) renderProps();
@@ -481,7 +486,7 @@ function pieceColours() {
   const seen = new Set();
   const add = (v) => { v = typeof v === "string" ? v.trim() : ""; if (v && v !== "transparent") seen.add(v); };
   Object.values(scene.styles || {}).forEach((st) => add(st.color));
-  (scene.elements || []).forEach((e) => { add(e.color); add(e.fill); add(e.stroke); });
+  (scene.elements || []).forEach((e) => { add(e.color); add(e.fill); add(e.stroke); (e.chart?.colors || []).forEach(add); add(e.chart?.ink); });
   add(scene.canvas?.background);
   return [...seen].slice(0, 18);
 }
@@ -721,7 +726,7 @@ const TAGS = [{ value: "h1", label: "H1 — page title" }, { value: "h2", label:
 function elementProps(id) {
   const E = () => elById(sel.id) || {};
   const e = E();
-  const out = [h("p", { class: "title" }, e.type === "group" ? "Placed piece" : `${{ text: "Text", rect: "Box", ellipse: "Circle", line: "Line", image: "Image" }[e.type]} layer`)];
+  const out = [h("p", { class: "title" }, e.type === "group" ? "Placed piece" : `${{ text: "Text", rect: "Box", ellipse: "Circle", line: "Line", image: "Image", chart: "Chart" }[e.type]} layer`)];
   out.push(text("Layer name", E, "id", { onChangeOnly: true, apply: (v, inp) => {
     const nid = slug(v); if (!nid || (nid !== e.id && elById(nid))) { inp.value = e.id; toast("That name is taken"); return; }
     E().id = nid; sel = { kind: "element", id: nid }; inp.value = nid;
@@ -762,6 +767,7 @@ function elementProps(id) {
       e.decorative ? null : text("Alt text", E, "alt", { placeholder: "Describe what the image shows" }),
       select("Fit", E, "fit", [{ value: "contain", label: "Whole image" }, { value: "cover", label: "Fill the box (crop)" }], { fallback: "contain" })));
   }
+  if (e.type === "chart") out.push(...chartFields(e, E));
   if (e.type === "rect" || e.type === "ellipse") {
     out.push(section("Look",
       colour("Fill", E, "fill", { optional: true }),
@@ -813,6 +819,64 @@ function elementProps(id) {
   void A;
   return out;
 }
+// ---------------------------------------------------------------- charts
+// A type style for chart labels: the kit's caption or body style if the piece has one, else the first style
+function chartStyleName() {
+  const st = scene.styles || {};
+  return ["caption", "body"].find((n) => st[n]) || Object.keys(st)[0] || undefined;
+}
+// Series colours: the kit's (linked, so HSE stories follow the client's tokens), else a readable default set
+function chartColours() {
+  if (!kit) return CHART_PALETTE.slice(0, 4);
+  const pick = ["accent", "accent-2", "ink-2", "warm-2", "ink-3", "warm-3"].map((t) => kit.swatches.find((s) => s.token === t)).filter(Boolean);
+  return [...pick.map((sw) => `var(--hse-${sw.token}, ${sw.hex})`), ...CHART_PALETTE].slice(0, 6);
+}
+const CHART_LABELS = { column: "Columns (up)", bar: "Bars (across)", line: "Line", donut: "Donut" };
+function chartFields(e, E) {
+  const C = () => (E().chart ||= { kind: "column", data: [] });
+  const c = e.chart || {};
+  const t = chartTable(c);
+  const lk = layoutKey();
+  const sizeKey = lk === "m" ? "mSize" : "size";
+  const defaultSize = lk === "m" ? (scene.mobile?.width || 400) * 0.034 : scene.canvas.width * 0.02;
+  // the figures: edited as text, pasted straight from a spreadsheet
+  const area = h("textarea", { class: "chart-data", rows: Math.min(12, Math.max(4, (c.data || []).length + 1)), spellcheck: "false" });
+  area.value = tableText(c.data);
+  area.addEventListener("input", () => { C().data = parseTable(area.value); commit("chart-data-" + e.id); });
+  area.addEventListener("change", () => renderProps());
+  const n = t.series.length;
+  const colourCount = c.kind === "donut" ? t.labels.length : Math.max(1, n);
+  const colourFields = Array.from({ length: Math.min(12, colourCount) }, (_, j) => {
+    const name = c.kind === "donut" ? t.labels[j] : t.series[j]?.name;
+    return colour(name || `Colour ${j + 1}`, () => { const o = C(); if (!Array.isArray(o.colors)) o.colors = []; for (let i = o.colors.length; i <= j; i++) o.colors[i] = CHART_PALETTE[i % CHART_PALETTE.length]; return o.colors; }, j);
+  });
+  const st = (scene.styles || {})[e.style] || {};
+  return [
+    section("Chart",
+      select("Kind", C, "kind", CHART_KINDS.map((k) => ({ value: k, label: CHART_LABELS[k] })), { rerender: true }),
+      h("label", { class: "f" }, h("span", {}, "Figures"), area,
+        h("span", { class: "helper" }, "Paste from a spreadsheet: first row = headings, first column = labels, each other column = one set of figures." +
+          (c.kind === "donut" ? " A donut uses the first set." : " Several sets make grouped bars or several lines."))),
+      grid(3, text("Before numbers", C, "prefix", { optional: true, placeholder: "£" }), text("After numbers", C, "suffix", { optional: true, placeholder: "m, %" }),
+        num("Decimals", C, "decimals", { optional: true, min: 0, max: 6, placeholder: "auto" })),
+      c.kind === "donut" ? num("Ring thickness (0–1)", C, "thickness", { optional: true, min: 0.1, max: 0.9, step: 0.05, placeholder: "0.36" }) : [
+        check("Show the figures on the chart", C, "values", { def: c.kind !== "line", apply: (on) => { C().values = on; }, rerender: true }),
+        check("Show the scale and gridlines", C, "grid", { def: c.kind === "line" || (c.values ?? c.kind !== "line") === false, apply: (on) => { C().grid = on; }, rerender: true }),
+        c.kind === "line" ? check("Start the scale at zero", C, "zero", { invert: true, apply: (on) => { if (on) delete C().zero; else C().zero = false; } }) : null],
+      check("Show values on hover, tap or Tab", C, "tooltips", { invert: true, apply: (on) => { if (on) delete C().tooltips; else C().tooltips = false; } })),
+    section("Chart look",
+      ...colourFields,
+      lk ? h("p", { class: "phone-flag" }, "📱 The label size here applies to phones only.") : null,
+      grid(2, num(lk === "m" ? "Label size on phones" : "Label size", C, sizeKey, { optional: true, min: 1, step: 0.5, placeholder: String(round(defaultSize)) }),
+        select("Type style", E, "style", [{ value: "", label: "(none)" }, ...Object.keys(scene.styles || {})], { optional: true, rerender: true })),
+      colour("Text and axis colour", C, "ink", { optional: true, placeholder: st.color || "#222222" }),
+      c.kind === "donut" ? null : colour("Gridline colour", C, "gridColor", { optional: true, placeholder: "#D9D9D9" })),
+    section("Description",
+      text("What the chart shows (for screen readers)", E, "alt", { multiline: true, optional: true, placeholder: chartSummary(e),
+        help: "Leave blank to read out every figure. Each bar, point or slice can also be reached with Tab." })),
+  ];
+}
+
 function layerActions(e) {
   return h("div", { class: "actions" },
     h("button", { type: "button", class: "secondary mini", onclick: () => duplicate(e.id) }, "Duplicate"),
@@ -1458,7 +1522,7 @@ async function start() {
   initCanvas(api);
   initTimeline(api, ANIMATIONS);
   try {
-    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=4123744").then((r) => r.text()), fetch("../runtime/ha.js?v=4123744").then((r) => r.text())]);
+    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=8e9849f").then((r) => r.text()), fetch("../runtime/ha.js?v=8e9849f").then((r) => r.text())]);
     runtime.css = c; runtime.js = j; $("#runtimeCss").textContent = c;
   } catch (e) { toast("Couldn't load the animation code: " + e.message); }
   let s = null;

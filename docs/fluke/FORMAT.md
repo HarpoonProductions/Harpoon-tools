@@ -51,7 +51,7 @@ Common fields:
 | field | meaning |
 |---|---|
 | `id` | short name, unique in the scene |
-| `type` | `text` \| `rect` \| `ellipse` \| `line` \| `image` \| `group` (a placed piece — see below) |
+| `type` | `text` \| `rect` \| `ellipse` \| `line` \| `image` \| `chart` \| `group` (a placed piece — see below) |
 | `x`, `y`, `w`, `h` | box in canvas units |
 | `rotate` | degrees (default 0) |
 | `opacity` | 0–1 (default 1). Fade animations end (or start, for fade-outs) at this, not at 1 |
@@ -100,6 +100,24 @@ When drawn, its layers are mapped into its box and become ordinary layers with i
 the text's own settings, scaled), sitting together at the group's place in the stack, in the group's place in reading
 order. The embedded source keeps the group.
 
+**chart** — figures drawn as inline SVG when the piece is rendered (no charting library reaches readers).
+`chart`: `{ "kind", "data", … }`:
+- `kind`: `column` | `bar` | `line` | `donut`.
+- `data`: rows as pasted from a spreadsheet — the first row is headings, the first column labels, each other column one
+  set of figures (several sets → grouped bars or several lines; a donut uses the first). Figures may be numbers or text
+  such as `"£1,200"`; blanks are gaps.
+- `prefix`, `suffix`, `decimals`: how figures are written (`£`, `m`, `1` → £4.2m). Scale numbers use only the decimals
+  their steps need.
+- `values` (figures on the chart; default on for column and bar), `grid` (scale and gridlines; default on for line, and
+  for column and bar when values are off), `zero: false` (line: let the scale start near the lowest figure),
+  `tooltips: false` (no hover/tap/Tab values), `thickness` (donut ring, 0.1–0.9, default 0.36).
+- `colors`: one per set of figures (donut: per slice); kit colours are stored linked (`var(--hse-accent, #E6213E)`).
+  `ink`: text and axis colour (default the type style's colour); `gridColor`.
+- `size`: label size in canvas units (default 2% of the canvas width); `mSize`: on phones (default 3.4% of the phone
+  canvas width). With a phone layout the chart is drawn a second time for its phone box, so labels stay readable.
+The labels use the layer's `style` (or its own `family`, `source`, `weight`). `alt` describes the chart for screen
+readers; left blank, every figure is read out. Each bar, point or slice is also reachable with Tab and announces its value.
+
 ## Client kit and colours
 `kit` (optional) records which client kit the piece was made with: `{ "id": "uksi", "label": "UK Sport" }`.
 Kits are the HSE token sets published by the Token Generator (`harpoon-story-engine/tokens/registry.json`).
@@ -121,6 +139,10 @@ Fallback stack is always appended so text shows while fonts load.
 
 Direction words follow Infogram/Animate.css: `fadeInRight` comes *from* the right; `slideOutLeft` leaves *to* the left.
 Wipes reveal with a moving edge: `wipeInLeft` grows from the left edge; `wipeOutLeft` shrinks away towards the left.
+`growIn` (charts only) grows the marks in turn: bars from the baseline, lines drawn along their length, donut slices
+swept round, figures fading in after their bar; tooltips switch on once it has finished. Any other animation moves the
+chart as one layer.
+
 `brushIn` paints an image on as if with a brush: the image is drawn as inline SVG and revealed through a mask, a soft
 round brush that travels along the layer's `brush` path (see **image**). Without a path it sweeps straight across from the
 left. When it isn't animating (reduced motion, no animation) the image is shown whole.

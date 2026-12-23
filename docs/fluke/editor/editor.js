@@ -2,11 +2,11 @@
 // Core parts load together (without them there's no editor). Optional parts — client kits, the font picker, the
 // library and the Infogram importer — load separately: if one doesn't arrive (e.g. a hosting hiccup straight after an
 // update), only that feature is unavailable, and it says so, instead of the whole editor coming up blank.
-import { CHART_KINDS, CHART_PALETTE, parseTable, tableText, chartTable, chartSummary } from "../src/chart.js?v=678aa0c";
-import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, CHART_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=678aa0c";
-import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=678aa0c";
-import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=678aa0c";
-import { richText } from "./richtext.js?v=678aa0c";
+import { CHART_KINDS, CHART_PALETTE, parseTable, tableText, chartTable, chartSummary } from "../src/chart.js?v=cc183f4";
+import { renderScene, validate, ANIMATIONS, extractScene, nearestWeight, BLENDS, IMAGE_ONLY_ANIMATIONS, CHART_ONLY_ANIMATIONS, brushOf, brushPathD, isScreenFit, flattenGroups, groupSpan, groupPhoneBox, groupBoxIn, layoutCanvas, layoutFallback, groupLayers } from "../src/render.js?v=cc183f4";
+import { initCanvas, drawOverlay, setOverlayHidden, startBrushDraw, stopBrushDraw, isBrushing } from "./canvas.js?v=cc183f4";
+import { initTimeline, renderTimeline, runPlayhead, hidePlayhead } from "./timeline.js?v=cc183f4";
+import { richText } from "./richtext.js?v=cc183f4";
 window.__flukeStarted = true; // the core arrived; index.html shows a "reload" message if this never happens
 
 // Stand-ins until (or unless) each optional part loads
@@ -20,7 +20,7 @@ const failedParts = [];
 // Kits come from the Token Generator, which can take up to a minute to wake after a quiet spell
 addEventListener("fluke:kits-slow", () => toast("Waking up the Token Generator for client kits — this can take up to a minute the first time"));
 async function loadOptionalParts() {
-  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=678aa0c"), import("./fonts.js?v=678aa0c"), import("./library.js?v=678aa0c")]);
+  const [k, f, l] = await Promise.allSettled([import("./kits.js?v=cc183f4"), import("./fonts.js?v=cc183f4"), import("./library.js?v=cc183f4")]);
   if (k.status === "fulfilled") ({ loadRegistry, loadKit, kitStyles, loadKitFonts } = k.value); else failedParts.push("client kits");
   if (f.status === "fulfilled") ({ openFontPicker, loadFontList, googleFont, fontListLoaded } = f.value); else failedParts.push("the font picker");
   if (l.status === "fulfilled") ({ initLibrary, openLibrary, save: saveToLibrary, refreshStatus, forgetRef } = l.value); else failedParts.push("the library");
@@ -28,7 +28,7 @@ async function loadOptionalParts() {
 }
 // Promo start (social-media promos from a story link) loads when first used
 async function promoModule() {
-  try { return await import("./promo.js?v=678aa0c"); }
+  try { return await import("./promo.js?v=cc183f4"); }
   catch (e) { console.error(e); throw new Error("The promo maker didn't load — reload the page and try again"); }
 }
 const promoApi = () => ({ render: (s) => previewHtml(s), setScene, toast, openModal, closeModals, openUploader, store,
@@ -63,7 +63,7 @@ function useSceneFonts(s) {
 }
 async function importInfogram(html, opts) {
   let mod;
-  try { mod = await import("../src/import-infogram.js?v=678aa0c"); }
+  try { mod = await import("../src/import-infogram.js?v=cc183f4"); }
   catch { throw new Error("The Infogram importer didn't load — reload the page and try again"); }
   return mod.importInfogram(html, opts);
 }
@@ -1574,7 +1574,7 @@ async function start() {
   initCanvas(api);
   initTimeline(api, ANIMATIONS);
   try {
-    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=678aa0c").then((r) => r.text()), fetch("../runtime/ha.js?v=678aa0c").then((r) => r.text())]);
+    const [c, j] = await Promise.all([fetch("../runtime/ha.css?v=cc183f4").then((r) => r.text()), fetch("../runtime/ha.js?v=cc183f4").then((r) => r.text())]);
     runtime.css = c; runtime.js = j; $("#runtimeCss").textContent = c;
   } catch (e) { toast("Couldn't load the animation code: " + e.message); }
   let s = null;

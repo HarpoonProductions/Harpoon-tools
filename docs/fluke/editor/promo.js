@@ -3,7 +3,7 @@
 // colours from a kit, then fills the promo template (src/promo.js) for one format. The browser does what tools/promo.mjs
 // does on the command line: it reads the picture's colours and lays the headline out with the real fonts to stack it exactly.
 // The video files (MP4, GIF, PNG) still come from tools/export.mjs: the Promo section in Scene settings gives the command.
-import { headlineScene, FORMATS } from "../src/promo.js?v=678aa0c";
+import { headlineScene, FORMATS } from "../src/promo.js?v=cc183f4";
 
 const LAST_KEY = "harpoon-animate-promo-last";
 const $ = (s, r = document) => r.querySelector(s);

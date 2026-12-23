@@ -65,7 +65,7 @@ function mockBackend() {
   let who = store.get(KEY + "-session");
   return {
     kind: "mock",
-    async session() { return who ? { email: who } : null; },
+    async session() { who = store.get(KEY + "-session"); return who ? { email: who } : null; },
     async signIn(email) { who = email; store.set(KEY + "-session", email); },
     async signOut() { who = null; store.set(KEY + "-session", null); },
     async verify() { who = "invited@example.com"; store.set(KEY + "-session", who); },
@@ -272,7 +272,7 @@ function signInView(body) {
     try {
       await backend.signIn(v);
       if (backend.kind === "mock") return render(body);
-      status.textContent = `Check ${v} for a sign-in link. Open it in this browser and you'll come straight back here, signed in.`;
+      status.textContent = `Check ${v} for a sign-in link. Open it in this browser: it opens Fluke in a new tab, and this window signs in at the same moment — you can close the new tab and carry on here.`;
     } catch (e) { status.textContent = /signups not allowed|not found|Signups/i.test(e.message) ? "That address hasn't been invited yet — ask Giles." : "Couldn't send the link: " + e.message; }
   };
   email.addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
@@ -404,12 +404,41 @@ async function finishEmailLink() {
   try { p = JSON.parse(sessionStorage.getItem(PENDING_KEY)); } catch { /* none */ }
   if (!p || !backend) return;
   try { sessionStorage.removeItem(PENDING_KEY); } catch { /* fine */ }
-  try { await backend.verify(p); api.toast(p.type === "invite" ? "Welcome to Fluke — you're signed in" : "Signed in"); }
+  try { await backend.verify(p); api.toast(`${p.type === "invite" ? "Welcome to Fluke — you're signed in" : "Signed in"}. Any other Fluke tab in this browser is signed in too.`, 4000); }
   catch (e) { api.toast("That sign-in link has expired or was already used. Ask for a new one below."); }
+}
+
+// A sign-in (or sign-out) in another tab — the email link opens one — reaches this window too: the session is kept in
+// this browser's storage, shared by its tabs, so listen for it changing and check again.
+const AUTH_KEYS = new Set(["harpoon-animate-auth", "harpoon-animate-mock-library-session", CONF_KEY]);
+let rechecking = null;
+async function recheckSignIn() {
+  if (rechecking) return rechecking;
+  rechecking = (async () => {
+    backend ||= makeBackend();
+    if (!backend) return;
+    const was = me?.email || null;
+    try { me = await backend.session(); } catch { return; }
+    const now = me?.email || null;
+    if (now === was) return;
+    if (now) api.toast(`Signed in as ${now} — you can save to the library now`, 3500);
+    const body = modal?.querySelector(".lib-body");
+    if (body) render(body);
+  })().finally(() => { rechecking = null; });
+  return rechecking;
 }
 
 export async function initLibrary(a) {
   api = a;
+  addEventListener("storage", (e) => { if (e.key == null || AUTH_KEYS.has(e.key)) recheckSignIn(); });
+  // back from the email app: check, in case this browser's storage events were missed
+  addEventListener("focus", () => { if (!me) recheckSignIn(); });
+  // already signed in here before? note who, so a token refresh in another tab isn't mistaken for a new sign-in
+  // (only then: otherwise the Supabase code would load for people who never use the library)
+  if ([...AUTH_KEYS].slice(0, 2).some((k) => { try { return !!JSON.parse(localStorage.getItem(k)); } catch { return false; } })) {
+    backend ||= makeBackend();
+    backend?.session().then((s) => { me = s; }).catch(() => {});
+  }
   takeEmailLink();
   let pending = false;
   try { pending = !!sessionStorage.getItem(PENDING_KEY); } catch { /* none */ }
